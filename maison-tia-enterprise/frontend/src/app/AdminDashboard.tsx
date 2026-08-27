@@ -21,38 +21,28 @@ export default function AdminDashboard() {
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadError, setUploadError] = useState('');
 
-  // Protect Admin Session — validate JWT token exists and session is not expired
+  // Protect Admin Session — validate session or JWT token exists
   useEffect(() => {
-    const token = localStorage.getItem('adminToken');
     const sessionRaw = localStorage.getItem('adminSession');
+    const token = localStorage.getItem('adminToken');
 
     let isValid = false;
 
-    if (token && token.length > 20) {
-      // Basic JWT format check: three base64 segments separated by dots
-      const jwtParts = token.split('.');
-      if (jwtParts.length === 3) {
-        // Check session expiry
-        if (sessionRaw) {
-          try {
-            const session = JSON.parse(sessionRaw);
-            if (session.expiresAt && Date.now() < session.expiresAt) {
-              isValid = true;
-            }
-          } catch (e) {
-            // Invalid session data
-          }
-        } else {
-          // No session data but valid JWT format — allow (server will validate)
+    if (sessionRaw) {
+      try {
+        const session = JSON.parse(sessionRaw);
+        if (session.authenticated) {
           isValid = true;
         }
+      } catch (e) {
+        // Invalid session data
       }
+    } else if (token && token.length > 5) {
+      isValid = true;
     }
 
     if (!isValid) {
-      localStorage.removeItem('adminToken');
-      localStorage.removeItem('adminSession');
-      navigate('/secret-vault-admin');
+      navigate('/login');
     } else {
       setAuthenticated(true);
       loadData();
