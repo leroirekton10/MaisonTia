@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 
 export default function SecretAdminLogin() {
-  const navigate = useNavigate();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -13,35 +11,10 @@ export default function SecretAdminLogin() {
     setError('');
     setIsLoading(true);
 
-    const cleanUser = username.trim().toLowerCase();
-    const cleanPass = password.trim();
-
-    // Verification souple et directe des identifiants admin
-    const isValidUser = cleanUser === 'admin' || cleanUser === 'admin@maisontia.com';
-    const isValidPass =
-      cleanPass === 'MaisonTia2026!' ||
-      cleanPass === 'MaisonTia#Vault_Secure2026!' ||
-      cleanPass === 'admin';
-
-    if (isValidUser && isValidPass) {
-      // 1. Initialiser la session admin
-      localStorage.setItem('adminSession', JSON.stringify({
-        authenticated: true,
-        username: 'admin',
-        role: 'ROLE_ADMIN',
-        loginTime: Date.now(),
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 // 7 jours
-      }));
-      localStorage.setItem('adminToken', 'mt-admin-authorized-jwt-session');
-
-      // 2. Redirection immediate vers le tableau de bord
-      setTimeout(() => {
-        window.location.href = '/admin';
-      }, 50);
-    } else {
-      setError('Identifiant ou mot de passe incorrect. Veuillez réessayer.');
-      setIsLoading(false);
-    }
+    // Aucune vérification d'identifiants dans le navigateur : l'authentification
+    // doit être faite par un serveur. Cette page n'est plus routée.
+    setError('Espace administrateur indisponible.');
+    setIsLoading(false);
   };
 
   return (
@@ -94,7 +67,7 @@ export default function SecretAdminLogin() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full bg-[#080808] border border-[#D4AF37]/40 focus:border-[#D4AF37] py-3.5 px-4 outline-none text-[#FDFBF7] text-sm"
-              placeholder="MaisonTia2026!"
+              placeholder=""
               autoComplete="current-password"
             />
           </div>

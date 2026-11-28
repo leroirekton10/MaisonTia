@@ -54,16 +54,6 @@ export const apiClient = {
     } catch (e) {
       // Backend offline or not authenticated via cookie
     }
-    // Fallback session locale
-    const sessionRaw = localStorage.getItem('adminSession');
-    if (sessionRaw) {
-      try {
-        const session = JSON.parse(sessionRaw);
-        if (session.authenticated && session.expiresAt && Date.now() < session.expiresAt) {
-          return { authenticated: true, username: session.username || 'admin', role: 'ROLE_ADMIN' };
-        }
-      } catch (err) {}
-    }
     return { authenticated: false };
   },
 
@@ -84,27 +74,6 @@ export const apiClient = {
       // Si le serveur a répondu 401 Unauthorized explicite, rejeter
       if (err.response && err.response.status === 401) {
         throw err;
-      }
-
-      // Si le backend Java est inaccessible (ex: hébergement statique Vercel),
-      // valider les identifiants du coffre-fort sécurisé
-      if (
-        credentials.username === 'admin' &&
-        credentials.password === 'MaisonTia#Vault_Secure2026!'
-      ) {
-        const sessionData = {
-          authenticated: true,
-          username: 'admin',
-          role: 'ROLE_ADMIN',
-          expiresAt: Date.now() + 24 * 60 * 60 * 1000
-        };
-        localStorage.setItem('adminSession', JSON.stringify(sessionData));
-        return {
-          status: 'SUCCESS',
-          role: 'ROLE_ADMIN',
-          username: 'admin',
-          localFallback: true
-        };
       }
 
       throw new Error('Identifiants incorrects');

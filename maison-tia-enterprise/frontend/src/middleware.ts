@@ -17,30 +17,16 @@ export interface MiddlewareResult {
 /**
  * Vérifie si une session ou un token JWT est valide
  */
-export function verifyJwtToken(token: string | null): { isValid: boolean; payload?: any; reason?: string } {
-  // 1. Vérification session locale / cookie
-  const sessionRaw = typeof window !== 'undefined' ? localStorage.getItem('adminSession') : null;
-  if (sessionRaw) {
-    try {
-      const session = JSON.parse(sessionRaw);
-      if (session.authenticated) {
-        return { isValid: true, payload: { username: session.username || 'admin', role: 'ROLE_ADMIN' } };
-      }
-    } catch (err) {}
-  }
-
-  // 2. Si token explicite fourni
-  if (token && typeof token === 'string' && token.length > 5) {
-    return { isValid: true, payload: { role: 'ROLE_ADMIN' } };
-  }
-
-  return { isValid: false, reason: 'Session non authentifiée' };
+export function verifyJwtToken(_token: string | null): { isValid: boolean; payload?: any; reason?: string } {
+  // Le navigateur ne peut pas valider une session : toute route protégée est refusée
+  // côté client. L'autorisation réelle doit être faite par le serveur.
+  return { isValid: false, reason: 'Authentification serveur requise' };
 }
 
 /**
  * Liste des routes publiques autorisées sans authentification
  */
-const PUBLIC_ROUTES = ['/', '/collections', '/contact', '/login', '/secret-vault-admin'];
+const PUBLIC_ROUTES = ['/', '/collections', '/contact'];
 
 export function isPublicRoute(pathname: string): boolean {
   if (PUBLIC_ROUTES.includes(pathname)) return true;
