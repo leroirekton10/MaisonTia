@@ -18,6 +18,30 @@ apiInstance.interceptors.request.use((config) => {
   return config;
 });
 
+export interface ContactSubmission {
+  name: string;
+  email: string;
+  phone?: string;
+  service: string;
+  message: string;
+  /** Champ piège : invisible pour un humain, doit rester vide. */
+  website: string;
+  /** Horodatage (ms) de l'affichage du formulaire, pour écarter les envois instantanés. */
+  startedAt: number;
+}
+
+export class ContactSubmissionError extends Error {
+  readonly kind: 'network' | 'validation' | 'server';
+  readonly fieldErrors?: Record<string, string>;
+
+  constructor(kind: 'network' | 'validation' | 'server', fieldErrors?: Record<string, string>) {
+    super(`Échec de l'envoi de la demande (${kind})`);
+    this.name = 'ContactSubmissionError';
+    this.kind = kind;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
 // Key for persistent local products in local storage (Admin CRUD)
 const LOCAL_STORAGE_PRODUCTS_KEY = 'maison_tia_custom_products';
 
@@ -185,27 +209,29 @@ export const apiClient = {
   // ---------------------------------------------------------------------------
   // CONSULTATIONS & CUSTOMER REQUESTS
   // ---------------------------------------------------------------------------
-  submitPublicRequest: async (requestData: {
-    customerName: string;
-    email: string;
-    phone?: string;
-    message: string;
-    requestedService?: string;
-  }) => {
+  // Envoie la demande à la fonction /api/contact. Ne renvoie que si le serveur
+  // confirme (2xx) : toute autre réponse lève une ContactSubmissionError, pour
+  // que l'interface n'affiche jamais un faux succès.
+  submitPublicRequest: async (requestData: ContactSubmission): Promise<void> => {
+    let response: Response;
     try {
-      const response = await apiInstance.post('/admin/requests/submit', requestData);
-      return response.data;
-    } catch (err: any) {
-      // Fallback local storage for offline resilience
-      apiClient.saveAdminRequest({
-        clientName: requestData.customerName,
-        email: requestData.email,
-        phone: requestData.phone,
-        service: requestData.requestedService,
-        notes: requestData.message
+      response = await fetch(`${API_BASE}/contact`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(requestData),
       });
-      return { status: 'SUCCESS', localFallback: true };
+    } catch {
+      throw new ContactSubmissionError('network');
     }
+    if (response.ok) return;
+
+    let payload: { errors?: Record<string, string> } = {};
+    try {
+      payload = await response.json();
+    } catch {
+      // Réponse non JSON (ex. page HTML) : erreur générique.
+    }
+    throw new ContactSubmissionError(response.status === 400 ? 'validation' : 'server', payload.errors);
   },
 
   getAdminRequests: async () => {

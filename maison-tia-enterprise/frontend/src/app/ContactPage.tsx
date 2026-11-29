@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { validateContactForm, validateEmail, validateName, validateMessage, validatePhone } from '@/lib/validators';
-import { apiClient } from '@/lib/api';
+import { apiClient, ContactSubmissionError } from '@/lib/api';
 import { triggerGoldConfetti } from '@/lib/utils';
 
 export default function ContactPage() {
@@ -8,6 +8,9 @@ export default function ContactPage() {
   const [loading, setLoading] = useState(false);
   const [globalError, setGlobalError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Anti-spam : champ piège (doit rester vide) et heure d'affichage du formulaire.
+  const [website, setWebsite] = useState('');
+  const startedAtRef = useRef(Date.now());
 
   const [formData, setFormData] = useState({
     name: '',
@@ -56,11 +59,13 @@ export default function ContactPage() {
     try {
       const sanitized = validation.data!;
       await apiClient.submitPublicRequest({
-        customerName: sanitized.name,
+        name: sanitized.name,
         email: sanitized.email,
         phone: sanitized.phone,
-        requestedService: sanitized.service,
-        message: sanitized.message
+        service: sanitized.service,
+        message: sanitized.message,
+        website,
+        startedAt: startedAtRef.current,
       });
 
       setSubmitted(true);
@@ -73,8 +78,15 @@ export default function ContactPage() {
         message: ''
       });
       setErrors({});
-    } catch (err: any) {
-      setGlobalError("Une erreur est survenue lors de l'enregistrement de votre demande. Veuillez réessayer.");
+    } catch (err) {
+      if (err instanceof ContactSubmissionError && err.kind === 'validation' && err.fieldErrors) {
+        setErrors(err.fieldErrors);
+        setGlobalError('Certains champs sont à corriger avant l’envoi.');
+      } else {
+        setGlobalError(
+          "Votre demande n'a pas pu être transmise. Elle n'a pas été enregistrée : veuillez réessayer dans quelques instants."
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -122,13 +134,27 @@ export default function ContactPage() {
           </div>
 
           {globalError && (
-            <div className="mb-6 p-3 bg-red-950/50 border border-red-500/40 text-red-300 text-xs text-center">
+            <div role="alert" className="mb-6 p-3 bg-red-950/50 border border-red-500/40 text-red-300 text-xs text-center">
               {globalError}
             </div>
           )}
 
           {!submitted ? (
             <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+              {/* Champ piège anti-robots : hors écran, ignoré des lecteurs d'écran et du clavier. */}
+              <div aria-hidden="true" className="absolute -left-[10000px] w-px h-px overflow-hidden">
+                <label>
+                  Site web
+                  <input
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                  />
+                </label>
+              </div>
               <div>
                 <div className="flex justify-between items-center mb-1">
                   <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
@@ -238,12 +264,15 @@ export default function ContactPage() {
               <div className="w-16 h-16 rounded-full luxury-glass border-[#D4AF37] mx-auto flex items-center justify-center text-2xl text-[#D4AF37]">
                 ✓
               </div>
-              <h3 className="font-serif text-3xl text-[#FDFBF7]">Votre Demande est Enregistrée</h3>
+              <h3 className="font-serif text-3xl text-[#FDFBF7]">Votre Demande nous est Parvenue</h3>
               <p className="text-sm text-[#FDFBF7]/80 font-light italic max-w-sm mx-auto leading-relaxed">
                 Notre concierge Maison Tia prendra contact avec vous sous 24 heures pour convenir du rendez-vous privé.
               </p>
               <button
-                onClick={() => setSubmitted(false)}
+                onClick={() => {
+                  startedAtRef.current = Date.now();
+                  setSubmitted(false);
+                }}
                 className="text-[10px] uppercase tracking-[0.25em] text-[#D4AF37] hover:underline"
               >
                 Nouvelle Demande
