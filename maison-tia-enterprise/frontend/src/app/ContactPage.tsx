@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { validateContactForm, validateEmail, validateName, validateMessage, validatePhone } from '@/lib/validators';
 import { apiClient } from '@/lib/api';
 import { triggerGoldConfetti } from '@/lib/utils';
@@ -8,6 +8,9 @@ export default function ContactPage() {
   const [loading, setLoading] = useState(false);
   const [globalError, setGlobalError] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Anti-spam : heure d'ouverture du formulaire et champ piège invisible.
+  const startedAtRef = useRef(Date.now());
+  const [website, setWebsite] = useState('');
 
   const [formData, setFormData] = useState({
     name: '',
@@ -54,13 +57,16 @@ export default function ContactPage() {
 
     setLoading(true);
     try {
-      const sanitized = validation.data!;
+      // Les valeurs brutes sont envoyées : le serveur les valide et les nettoie lui-même
+      // (le nettoyage navigateur encode « & » en « &amp; »).
       await apiClient.submitPublicRequest({
-        customerName: sanitized.name,
-        email: sanitized.email,
-        phone: sanitized.phone,
-        requestedService: sanitized.service,
-        message: sanitized.message
+        customerName: formData.name.trim(),
+        email: formData.email.trim(),
+        phone: formData.phone.trim() || undefined,
+        requestedService: formData.service,
+        message: formData.message.trim(),
+        website,
+        startedAt: startedAtRef.current,
       });
 
       setSubmitted(true);
@@ -74,7 +80,7 @@ export default function ContactPage() {
       });
       setErrors({});
     } catch (err: any) {
-      setGlobalError("Une erreur est survenue lors de l'enregistrement de votre demande. Veuillez réessayer.");
+      setGlobalError("Votre demande n'a pas pu être envoyée. Rien n'a été transmis : veuillez réessayer dans quelques instants.");
     } finally {
       setLoading(false);
     }
@@ -122,16 +128,21 @@ export default function ContactPage() {
           </div>
 
           {globalError && (
-            <div className="mb-6 p-3 bg-red-950/50 border border-red-500/40 text-red-300 text-xs text-center">
+            <div role="alert" className="mb-6 p-3 bg-red-950/50 border border-red-500/40 text-red-300 text-xs text-center">
               {globalError}
             </div>
           )}
 
           {!submitted ? (
             <form onSubmit={handleSubmit} className="space-y-6" noValidate>
+              {/* Champ piège pour robots : invisible et ignoré par les lecteurs d'écran. */}
+              <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+                <label htmlFor="contact-website">Site web</label>
+                <input id="contact-website" name="website" type="text" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+              </div>
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
+                  <label htmlFor="contact-name" className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
                     Nom Complet *
                   </label>
                   {errors.name && <span className="text-[10px] text-red-400 font-medium">{errors.name}</span>}
@@ -140,6 +151,7 @@ export default function ContactPage() {
                   required
                   type="text"
                   value={formData.name}
+                  id="contact-name"
                   onChange={(e) => handleFieldChange('name', e.target.value)}
                   onBlur={() => handleBlur('name')}
                   className={`w-full bg-[#030303]/60 border-b py-3 px-4 outline-none transition-colors text-[#FDFBF7] placeholder:text-[#FDFBF7]/30 text-sm ${
@@ -152,7 +164,7 @@ export default function ContactPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
+                    <label htmlFor="contact-email" className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
                       Email Officiel *
                     </label>
                   </div>
@@ -160,7 +172,8 @@ export default function ContactPage() {
                     required
                     type="email"
                     value={formData.email}
-                    onChange={(e) => handleFieldChange('email', e.target.value)}
+                    id="contact-email"
+                  onChange={(e) => handleFieldChange('email', e.target.value)}
                     onBlur={() => handleBlur('email')}
                     className={`w-full bg-[#030303]/60 border-b py-3 px-4 outline-none transition-colors text-[#FDFBF7] placeholder:text-[#FDFBF7]/30 text-sm ${
                       errors.email ? 'border-red-500' : 'border-[#D4AF37]/30 focus:border-[#D4AF37]'
@@ -171,14 +184,15 @@ export default function ContactPage() {
                 </div>
                 <div>
                   <div className="flex justify-between items-center mb-1">
-                    <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
+                    <label htmlFor="contact-phone" className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
                       Téléphone / WhatsApp
                     </label>
                   </div>
                   <input
                     type="tel"
                     value={formData.phone}
-                    onChange={(e) => handleFieldChange('phone', e.target.value)}
+                    id="contact-phone"
+                  onChange={(e) => handleFieldChange('phone', e.target.value)}
                     onBlur={() => handleBlur('phone')}
                     className={`w-full bg-[#030303]/60 border-b py-3 px-4 outline-none transition-colors text-[#FDFBF7] placeholder:text-[#FDFBF7]/30 text-sm ${
                       errors.phone ? 'border-red-500' : 'border-[#D4AF37]/30 focus:border-[#D4AF37]'
@@ -190,11 +204,12 @@ export default function ContactPage() {
               </div>
 
               <div>
-                <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] mb-2 font-semibold">
+                <label htmlFor="contact-service" className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] mb-2 font-semibold">
                   Axe de Création Souhaité
                 </label>
                 <select
                   value={formData.service}
+                  id="contact-service"
                   onChange={(e) => handleFieldChange('service', e.target.value)}
                   className="w-full bg-[#030303] border-b border-[#D4AF37]/30 py-3 px-4 focus:border-[#D4AF37] outline-none transition-colors text-[#FDFBF7] text-sm cursor-pointer"
                 >
@@ -207,7 +222,7 @@ export default function ContactPage() {
 
               <div>
                 <div className="flex justify-between items-center mb-1">
-                  <label className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
+                  <label htmlFor="contact-message" className="block text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] font-semibold">
                     Votre Projet / Message *
                   </label>
                   {errors.message && <span className="text-[10px] text-red-400 font-medium">{errors.message}</span>}
@@ -216,6 +231,7 @@ export default function ContactPage() {
                   required
                   rows={4}
                   value={formData.message}
+                  id="contact-message"
                   onChange={(e) => handleFieldChange('message', e.target.value)}
                   onBlur={() => handleBlur('message')}
                   className={`w-full bg-[#030303]/60 border-b py-3 px-4 outline-none transition-colors text-[#FDFBF7] placeholder:text-[#FDFBF7]/30 text-sm resize-none ${
@@ -238,7 +254,7 @@ export default function ContactPage() {
               <div className="w-16 h-16 rounded-full luxury-glass border-[#D4AF37] mx-auto flex items-center justify-center text-2xl text-[#D4AF37]">
                 ✓
               </div>
-              <h3 className="font-serif text-3xl text-[#FDFBF7]">Votre Demande est Enregistrée</h3>
+              <h3 className="font-serif text-3xl text-[#FDFBF7]">Votre demande a bien été envoyée</h3>
               <p className="text-sm text-[#FDFBF7]/80 font-light italic max-w-sm mx-auto leading-relaxed">
                 Notre concierge Maison Tia prendra contact avec vous sous 24 heures pour convenir du rendez-vous privé.
               </p>
