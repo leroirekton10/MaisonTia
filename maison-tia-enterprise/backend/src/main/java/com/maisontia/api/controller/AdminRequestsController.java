@@ -33,6 +33,7 @@ public class AdminRequestsController {
         CustomerRequest request = new CustomerRequest();
         request.setCustomerName(InputSanitizer.sanitize(dto.getCustomerName()));
         request.setEmail(InputSanitizer.sanitize(dto.getEmail()));
+        request.setPhone(InputSanitizer.sanitize(dto.getPhone()));
         request.setMessage(InputSanitizer.sanitize(dto.getMessage()));
         request.setRequestedService(InputSanitizer.sanitize(dto.getRequestedService()));
         request.setCreatedAt(LocalDateTime.now());

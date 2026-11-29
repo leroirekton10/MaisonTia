@@ -185,27 +185,37 @@ export const apiClient = {
   // ---------------------------------------------------------------------------
   // CONSULTATIONS & CUSTOMER REQUESTS
   // ---------------------------------------------------------------------------
+  /**
+   * Envoie une demande de consultation à /api/contact.
+   * Lève une erreur si le serveur ne confirme pas l'envoi : aucun faux succès.
+   */
   submitPublicRequest: async (requestData: {
     customerName: string;
     email: string;
     phone?: string;
     message: string;
     requestedService?: string;
-  }) => {
-    try {
-      const response = await apiInstance.post('/admin/requests/submit', requestData);
-      return response.data;
-    } catch (err: any) {
-      // Fallback local storage for offline resilience
-      apiClient.saveAdminRequest({
-        clientName: requestData.customerName,
+    website?: string;
+    startedAt: number;
+  }): Promise<{ ok: true }> => {
+    const response = await fetch('/api/contact', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: requestData.customerName,
         email: requestData.email,
         phone: requestData.phone,
         service: requestData.requestedService,
-        notes: requestData.message
-      });
-      return { status: 'SUCCESS', localFallback: true };
+        message: requestData.message,
+        website: requestData.website ?? '',
+        startedAt: requestData.startedAt,
+      }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data || data.ok !== true) {
+      throw new Error(`contact_failed_${response.status}`);
     }
+    return { ok: true };
   },
 
   getAdminRequests: async () => {
