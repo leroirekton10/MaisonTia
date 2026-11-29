@@ -13,6 +13,11 @@ public class CustomerRequest {
 
     private String customerName;
     private String email;
+
+    @Column(length = 30)
+    private String phone;
+
+    @Column(length = 3000)
     private String message;
     private String requestedService; // "consultation", "order"
     private LocalDateTime createdAt;
@@ -38,6 +43,9 @@ public class CustomerRequest {
 
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
 
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }
