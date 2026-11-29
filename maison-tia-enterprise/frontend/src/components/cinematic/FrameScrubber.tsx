@@ -6,74 +6,102 @@ gsap.registerPlugin(ScrollTrigger);
 
 interface FrameScrubberProps {
   frameCount?: number;
+  /** Modèle de chemin ; {set} vaut « desktop » ou « mobile », %d le numéro d'image. */
   imagePath?: string;
 }
 
+const FETCH_CONCURRENCY = 6;
+const BITMAP_CACHE_SIZE = 16;
+
+/** Choisit la série d'images : plus légère sur petit écran ou en mode économie de données. */
+function pickFrameSet(): 'desktop' | 'mobile' {
+  const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
+  return saveData || window.matchMedia('(max-width: 768px)').matches ? 'mobile' : 'desktop';
+}
+
+/**
+ * Séquence d'images pilotée par le défilement.
+ *
+ * Performance : les images (WebP compressées) sont téléchargées en parallèle seulement à l'approche
+ * de la section, gardées compressées en mémoire, et décodées à la demande avec createImageBitmap
+ * dans un petit cache. Décoder les 100 images d'un coup coûtait environ 2,6 Go de mémoire.
+ */
 export default function FrameScrubber({
   frameCount = 100,
-  imagePath = "/assets/frames/hero/frame_%d.jpg",
+  imagePath = "/assets/frames/hero-v2/{set}/frame_%d.webp",
 }: FrameScrubberProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const stickyRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const imagesRef = useRef<HTMLImageElement[]>([]);
+  const blobsRef = useRef<(Blob | undefined)[]>([]);
   const progressBarRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
   const hintRef = useRef<HTMLDivElement>(null);
   const [loadedCount, setLoadedCount] = useState(0);
   const [isReady, setIsReady] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(false);
 
   // Smooth lerp frame state
   const targetFrameRef = useRef(0);
   const currentFrameRef = useRef(0);
 
-  // 1. Preload & Decode Image Sequence
+  // 0. Ne commencer le téléchargement qu'à l'approche de la section.
   useEffect(() => {
-    let isCancelled = false;
-
-    const loadSequence = async () => {
-      const loadedImages: HTMLImageElement[] = [];
-      let successCounter = 0;
-
-      for (let i = 1; i <= frameCount; i++) {
-        if (isCancelled) return;
-        const img = new Image();
-        img.src = imagePath.replace("%d", i.toString());
-
-        try {
-          if (img.decode) {
-            await img.decode().catch(() => {});
-          } else {
-            await new Promise((resolve) => {
-              img.onload = resolve;
-              img.onerror = resolve;
-            });
-          }
-        } catch (e) {
-          // Fallback image load
+    const container = containerRef.current;
+    if (!container) return;
+    if (!('IntersectionObserver' in window)) {
+      setShouldLoad(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setShouldLoad(true);
+          io.disconnect();
         }
+      },
+      { rootMargin: '150% 0px' },
+    );
+    io.observe(container);
+    return () => io.disconnect();
+  }, []);
 
-        loadedImages.push(img);
-        successCounter++;
-        setLoadedCount(successCounter);
-      }
-
-      if (!isCancelled) {
-        imagesRef.current = loadedImages;
-        setIsReady(true);
-      }
-    };
-
-    loadSequence();
-
-    return () => {
-      isCancelled = true;
-    };
-  }, [frameCount, imagePath]);
-
-  // 2. Continuous 60 FPS Render Loop with Smooth Frame Interpolation (Lerp)
+  // 1. Téléchargement parallèle (par lots) des images compressées.
   useEffect(() => {
-    if (!isReady || imagesRef.current.length === 0) return;
+    if (!shouldLoad) return;
+    const controller = new AbortController();
+    const set = pickFrameSet();
+    const blobs: (Blob | undefined)[] = new Array(frameCount);
+    blobsRef.current = blobs;
+    let next = 0;
+    let done = 0;
+
+    const worker = async () => {
+      while (next < frameCount && !controller.signal.aborted) {
+        const index = next++;
+        const url = imagePath.replace('{set}', set).replace('%d', String(index + 1));
+        try {
+          const res = await fetch(url, { signal: controller.signal });
+          if (res.ok) blobs[index] = await res.blob();
+        } catch {
+          // Image manquante ou téléchargement interrompu : l'image voisine sera affichée.
+        }
+        done++;
+        setLoadedCount(done);
+        if (index === 0 && blobs[0]) setIsReady(true);
+      }
+    };
+
+    Promise.all(Array.from({ length: FETCH_CONCURRENCY }, worker)).then(() => {
+      if (!controller.signal.aborted) setIsReady(true);
+    });
+
+    return () => controller.abort();
+  }, [shouldLoad, frameCount, imagePath]);
+
+  // 2. Rendu : décodage à la demande, boucle active seulement quand il y a quelque chose à dessiner.
+  useEffect(() => {
+    if (!isReady) return;
 
     const canvas = canvasRef.current;
     const container = containerRef.current;
@@ -83,61 +111,114 @@ export default function FrameScrubber({
     const ctx = canvas.getContext("2d", { alpha: false });
     if (!ctx) return;
 
-    let animFrameId: number;
+    const cache = new Map<number, ImageBitmap | HTMLImageElement>();
+    const pending = new Set<number>();
+    let animFrameId = 0;
     let lastRenderedFrame = -1;
+    let disposed = false;
+
+    const decode = async (index: number) => {
+      const blob = blobsRef.current[index];
+      if (!blob || cache.has(index) || pending.has(index)) return;
+      pending.add(index);
+      try {
+        let image: ImageBitmap | HTMLImageElement;
+        if ('createImageBitmap' in window) {
+          image = await createImageBitmap(blob);
+        } else {
+          const url = URL.createObjectURL(blob);
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          URL.revokeObjectURL(url);
+          image = img;
+        }
+        if (disposed) {
+          if ('close' in image) image.close();
+          return;
+        }
+        cache.set(index, image);
+        // Cache borné : on libère l'image la plus ancienne.
+        if (cache.size > BITMAP_CACHE_SIZE) {
+          const oldest = cache.keys().next().value as number;
+          const evicted = cache.get(oldest);
+          cache.delete(oldest);
+          if (evicted && 'close' in evicted) evicted.close();
+        }
+        lastRenderedFrame = -1;
+        requestRender();
+      } catch {
+        // Image illisible : ignorée.
+      } finally {
+        pending.delete(index);
+      }
+    };
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = window.innerWidth * dpr;
-      canvas.height = window.innerHeight * dpr;
+      canvas.width = Math.round(sticky.clientWidth * dpr);
+      canvas.height = Math.round(sticky.clientHeight * dpr);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       lastRenderedFrame = -1;
+      requestRender();
     };
 
-    resizeCanvas();
-    window.addEventListener("resize", resizeCanvas);
+    const drawFrame = (frameIdx: number): boolean => {
+      // Image demandée, sinon la plus proche déjà décodée.
+      let image = cache.get(frameIdx);
+      if (!image) {
+        let best = -1;
+        for (const k of cache.keys()) if (best === -1 || Math.abs(k - frameIdx) < Math.abs(best - frameIdx)) best = k;
+        image = best >= 0 ? cache.get(best) : undefined;
+      }
+      if (!image) return false;
 
-    const drawFrame = (frameIdx: number) => {
-      const img = imagesRef.current[frameIdx];
-      if (!img || !img.naturalWidth) return;
-
+      const iw = image.width;
+      const ih = image.height;
       const cw = canvas.width;
       const ch = canvas.height;
-
-      const hRatio = cw / img.naturalWidth;
-      const vRatio = ch / img.naturalHeight;
-      const ratio = Math.max(hRatio, vRatio);
-
-      const drawW = img.naturalWidth * ratio;
-      const drawH = img.naturalHeight * ratio;
-      const offsetX = (cw - drawW) / 2;
-      const offsetY = (ch - drawH) / 2;
+      const ratio = Math.max(cw / iw, ch / ih);
+      const drawW = iw * ratio;
+      const drawH = ih * ratio;
 
       ctx.fillStyle = "#030303";
       ctx.fillRect(0, 0, cw, ch);
-      ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+      ctx.drawImage(image, (cw - drawW) / 2, (ch - drawH) / 2, drawW, drawH);
+      return cache.has(frameIdx);
     };
 
-    // 60 FPS Lerp Loop for butter-smooth frame scrubbing
     const renderLoop = () => {
+      animFrameId = 0;
       const diff = targetFrameRef.current - currentFrameRef.current;
       currentFrameRef.current += diff * 0.15;
+      if (Math.abs(diff) < 0.01) currentFrameRef.current = targetFrameRef.current;
 
-      const roundedFrame = Math.min(
-        imagesRef.current.length - 1,
-        Math.max(0, Math.round(currentFrameRef.current))
-      );
+      const total = blobsRef.current.length;
+      const roundedFrame = Math.min(total - 1, Math.max(0, Math.round(currentFrameRef.current)));
 
-      if (roundedFrame !== lastRenderedFrame) {
-        drawFrame(roundedFrame);
-        lastRenderedFrame = roundedFrame;
+      // Préparer l'image courante et ses voisines.
+      for (let k = -2; k <= 2; k++) {
+        const n = roundedFrame + k;
+        if (n >= 0 && n < total) void decode(n);
       }
 
-      animFrameId = requestAnimationFrame(renderLoop);
+      if (roundedFrame !== lastRenderedFrame) {
+        if (drawFrame(roundedFrame)) lastRenderedFrame = roundedFrame;
+      }
+
+      // La boucle s'arrête dès que l'image affichée a rejoint la cible.
+      if (currentFrameRef.current !== targetFrameRef.current || lastRenderedFrame !== roundedFrame) {
+        requestRender();
+      }
     };
 
-    animFrameId = requestAnimationFrame(renderLoop);
+    function requestRender() {
+      if (!animFrameId && !disposed) animFrameId = requestAnimationFrame(renderLoop);
+    }
+
+    resizeCanvas();
+    window.addEventListener("resize", resizeCanvas);
 
     // ── Non-blocking Native Sticky ScrollTrigger ──
     // Uses natural container scroll range with CSS sticky. Zero wheel hijacking, zero freezing.
@@ -148,8 +229,8 @@ export default function FrameScrubber({
       scrub: 0.3,
       onUpdate: (self) => {
         const progress = self.progress;
-        const frameIdx = progress * (imagesRef.current.length - 1);
-        targetFrameRef.current = frameIdx;
+        targetFrameRef.current = progress * (blobsRef.current.length - 1);
+        requestRender();
 
         // Update progress bar
         if (progressBarRef.current) {
@@ -208,16 +289,19 @@ export default function FrameScrubber({
     });
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(animFrameId);
       st.kill();
       window.removeEventListener("resize", resizeCanvas);
+      for (const image of cache.values()) if ('close' in image) image.close();
+      cache.clear();
     };
   }, [isReady]);
 
   return (
     <section ref={containerRef} className="relative w-full h-[220vh] bg-[#030303]">
       {/* Sticky Fullscreen Frame Display */}
-      <div ref={stickyRef} className="sticky top-0 h-screen w-full overflow-hidden bg-[#030303]">
+      <div ref={stickyRef} className="sticky top-0 h-svh w-full overflow-hidden bg-[#030303]">
         <canvas
           ref={canvasRef}
           className="w-full h-full object-cover"
@@ -288,7 +372,7 @@ export default function FrameScrubber({
         </div>
 
         {/* Loading indicator */}
-        {!isReady && (
+        {shouldLoad && loadedCount < frameCount && (
           <div className="absolute bottom-10 right-10 luxury-glass px-4 py-2 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] animate-pulse">
             Chargement Cinématique ({Math.round((loadedCount / frameCount) * 100)}%)
           </div>

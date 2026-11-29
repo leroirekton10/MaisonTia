@@ -10,7 +10,7 @@ interface LuxuryHeroProps {
 export default function LuxuryHero({
   title = "L'Éclat d'une Vision Moderne",
   subtitle = "Maison Tia : L'Essence du Bijou Contemporain",
-  videoUrl = "/assets/videos/hero-luxury.mp4"
+  videoUrl = "/assets/videos/hero-luxury-720.mp4"
 }: LuxuryHeroProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isMuted, setIsMuted] = useState(true);
@@ -29,6 +29,8 @@ export default function LuxuryHero({
         <video
           ref={videoRef}
           src={videoUrl}
+          poster="/assets/videos/hero-poster.webp"
+          preload="metadata"
           autoPlay
           loop
           muted={isMuted}
