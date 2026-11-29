@@ -4,11 +4,17 @@ import { type ReactNode, useEffect } from "react";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
+import { useReducedMotion } from "@/lib/motion";
 
 gsap.registerPlugin(ScrollTrigger);
 
 export default function SmoothScroll({ children }: { children: ReactNode }) {
+  const reduced = useReducedMotion();
+
   useEffect(() => {
+    // Mouvement réduit : défilement natif du navigateur, sans inertie.
+    if (reduced) return;
+
     // 1. Initialisation Lenis ultra-fluide sans blocage
     const lenis = new Lenis({
       autoRaf: false,
@@ -45,7 +51,7 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
       // Chaque composant détruit ses propres ScrollTriggers ; on ne tue pas ceux des autres.
       gsap.ticker.lagSmoothing(500, 33);
     };
-  }, []);
+  }, [reduced]);
 
   return <>{children}</>;
 }

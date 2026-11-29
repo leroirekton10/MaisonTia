@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
+import { useReducedMotion } from "@/lib/motion";
+
 gsap.registerPlugin(ScrollTrigger);
 
 interface FrameScrubberProps {
@@ -26,7 +28,39 @@ function pickFrameSet(): 'desktop' | 'mobile' {
  * de la section, gardées compressées en mémoire, et décodées à la demande avec createImageBitmap
  * dans un petit cache. Décoder les 100 images d'un coup coûtait environ 2,6 Go de mémoire.
  */
-export default function FrameScrubber({
+export default function FrameScrubber(props: FrameScrubberProps) {
+  // Mouvement réduit : une seule image fixe, la séquence n'est pas téléchargée.
+  return useReducedMotion() ? <StaticFrame /> : <AnimatedFrameScrubber {...props} />;
+}
+
+function StaticFrame() {
+  return (
+    <section className="relative w-full h-svh overflow-hidden bg-[#030303]">
+      <picture>
+        <source media="(max-width: 768px)" srcSet="/assets/frames/hero-v2/mobile/frame_50.webp" />
+        <img
+          src="/assets/frames/hero-v2/desktop/frame_50.webp"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover opacity-60"
+          loading="lazy"
+          decoding="async"
+        />
+      </picture>
+      <div className="absolute inset-0 bg-gradient-to-t from-[#030303] via-transparent to-[#030303]/70 pointer-events-none" />
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center z-10">
+        <h2 className="font-serif text-4xl sm:text-7xl text-[#FDFBF7] font-light max-w-4xl leading-[1.1] mb-4">
+          L'Alliance de la <br />
+          <span className="gold-gradient-text italic font-serif">Pureté &amp; du Geste</span>
+        </h2>
+        <p className="text-xs sm:text-sm text-[#FDFBF7]/70 font-light tracking-widest uppercase">
+          Savoir-faire éco-responsable &amp; orfèvrerie marocaine
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function AnimatedFrameScrubber({
   frameCount = 100,
   imagePath = "/assets/frames/hero-v2/{set}/frame_%d.webp",
 }: FrameScrubberProps) {
@@ -304,6 +338,7 @@ export default function FrameScrubber({
       <div ref={stickyRef} className="sticky top-0 h-svh w-full overflow-hidden bg-[#030303]">
         <canvas
           ref={canvasRef}
+          aria-hidden="true"
           className="w-full h-full object-cover"
           style={{
             opacity: isReady ? 1 : 0.4,
@@ -373,7 +408,7 @@ export default function FrameScrubber({
 
         {/* Loading indicator */}
         {shouldLoad && loadedCount < frameCount && (
-          <div className="absolute bottom-10 right-10 luxury-glass px-4 py-2 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] animate-pulse">
+          <div role="status" className="absolute bottom-10 right-10 luxury-glass px-4 py-2 text-[10px] uppercase tracking-[0.2em] text-[#D4AF37] animate-pulse">
             Chargement Cinématique ({Math.round((loadedCount / frameCount) * 100)}%)
           </div>
         )}
