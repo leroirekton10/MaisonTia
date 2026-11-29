@@ -70,13 +70,6 @@ export function validateMessage(message: string): string | null {
   return null;
 }
 
-export function validatePassword(password: string): string | null {
-  if (!password) return "Le mot de passe est obligatoire.";
-  if (password.length < 4) return "Le mot de passe doit comporter au moins 4 caractères.";
-  if (password.length > 128) return "Le mot de passe ne doit pas dépasser 128 caractères.";
-  return null;
-}
-
 // -----------------------------------------------------------------------------
 // 4. FORM-LEVEL VALIDATORS
 // -----------------------------------------------------------------------------
@@ -116,93 +109,4 @@ export function validateContactForm(data: ContactFormData): ValidationResult<Con
       message: sanitizeString(data.message),
     }
   };
-}
-
-export interface ProductFormData {
-  name: string;
-  category: string;
-  price: string;
-  description: string;
-  featuredImage: string;
-  diamondCarat?: string;
-  craftsmanship?: string;
-}
-
-export function validateProductForm(data: Partial<ProductFormData>): ValidationResult<ProductFormData> {
-  const errors: Record<string, string> = {};
-
-  const cleanName = sanitizeString(data.name);
-  if (!cleanName || cleanName.length < 2) {
-    errors.name = "Le nom du bijou est obligatoire (min 2 caractères).";
-  } else if (cleanName.length > 200) {
-    errors.name = "Le nom ne doit pas dépasser 200 caractères.";
-  }
-
-  const cleanCategory = sanitizeString(data.category)?.toLowerCase();
-  if (!cleanCategory || !['gold', 'silver'].includes(cleanCategory)) {
-    errors.category = "Catégorie invalide. Choisissez 'Or & Diamant' ou 'Argent Beldi'.";
-  }
-
-  const cleanPrice = sanitizeString(data.price);
-  if (!cleanPrice) {
-    errors.price = "Le prix d'exception est obligatoire.";
-  } else if (cleanPrice.length > 50) {
-    errors.price = "Format de prix trop long.";
-  }
-
-  const cleanDesc = sanitizeString(data.description);
-  if (!cleanDesc) {
-    errors.description = "La description de la création est obligatoire.";
-  } else if (cleanDesc.length > 2000) {
-    errors.description = "La description ne doit pas dépasser 2000 caractères.";
-  }
-
-  const cleanImage = data.featuredImage?.trim();
-  if (!cleanImage) {
-    errors.featuredImage = "L'image principale est requise.";
-  } else if (!PATTERNS.URL.test(cleanImage)) {
-    errors.featuredImage = "Format d'URL d'image invalide (http, https, /assets/... ou fichier sélectionné).";
-  }
-
-  return {
-    isValid: Object.keys(errors).length === 0,
-    errors,
-    data: {
-      name: cleanName,
-      category: cleanCategory || 'gold',
-      price: cleanPrice,
-      description: cleanDesc,
-      featuredImage: cleanImage || '',
-      diamondCarat: data.diamondCarat ? sanitizeString(data.diamondCarat) : undefined,
-      craftsmanship: data.craftsmanship ? sanitizeString(data.craftsmanship) : undefined,
-    }
-  };
-}
-
-// -----------------------------------------------------------------------------
-// 5. FILE UPLOAD VALIDATOR
-// -----------------------------------------------------------------------------
-export const ALLOWED_UPLOAD_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.mp4', '.mov'];
-export const ALLOWED_UPLOAD_MIME_TYPES = [
-  'image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime'
-];
-export const MAX_UPLOAD_SIZE = 50 * 1024 * 1024; // 50MB
-
-export function validateUploadFile(file: File): string | null {
-  if (!file) return "Aucun fichier sélectionné.";
-
-  if (file.size > MAX_UPLOAD_SIZE) {
-    return `Le fichier "${file.name}" est trop volumineux (${(file.size / 1024 / 1024).toFixed(1)} Mo). Limite : 50 Mo.`;
-  }
-
-  const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
-  if (!ALLOWED_UPLOAD_EXTENSIONS.includes(ext)) {
-    return `Extension de fichier non autorisée (${ext}). Formats acceptés : JPG, PNG, WEBP, MP4, MOV.`;
-  }
-
-  if (file.type && !ALLOWED_UPLOAD_MIME_TYPES.includes(file.type.toLowerCase())) {
-    return `Type MIME de fichier non autorisé (${file.type}).`;
-  }
-
-  return null;
 }

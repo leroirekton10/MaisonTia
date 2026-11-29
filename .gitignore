@@ -29,3 +29,8 @@ logs/
 .vscode/*
 !.vscode/extensions.json
 
+
+# Médias bruts et archives : hors dépôt (stockage d'assets)
+Assets_Downloads/
+/*.mp4
+*.tar
