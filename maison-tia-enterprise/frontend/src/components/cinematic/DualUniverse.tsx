@@ -5,6 +5,7 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Link } from "react-router-dom";
 import { apiClient } from "@/lib/api";
+import { prefersReducedMotion } from "@/lib/motion";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -26,6 +27,9 @@ export default function DualUniverse() {
         setLoading(false);
       });
 
+    // Mouvement réduit : les cartes sont affichées directement, sans apparition animée.
+    if (prefersReducedMotion()) return;
+
     const ctx = gsap.context(() => {
       gsap.from(".universe-card", {
         scrollTrigger: {
@@ -45,6 +49,7 @@ export default function DualUniverse() {
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent, side: 'left' | 'right') => {
+    if (prefersReducedMotion()) return;
     const { clientX, clientY } = e;
     const xPos = (clientX / window.innerWidth - 0.5) * 20;
     const yPos = (clientY / window.innerHeight - 0.5) * 20;

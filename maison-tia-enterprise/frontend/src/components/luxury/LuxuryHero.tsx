@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useReducedMotion } from '@/lib/motion';
 
 interface LuxuryHeroProps {
   title?: string;
@@ -14,6 +15,20 @@ export default function LuxuryHero({
 }: LuxuryHeroProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [isMuted, setIsMuted] = useState(true);
+  const reduced = useReducedMotion();
+  // Mouvement réduit : la vidéo ne démarre pas d'elle-même, le visiteur peut la lancer.
+  const [isPlaying, setIsPlaying] = useState(!reduced);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (isPlaying) video.play().catch(() => setIsPlaying(false));
+    else video.pause();
+  }, [isPlaying]);
+
+  useEffect(() => {
+    if (reduced) setIsPlaying(false);
+  }, [reduced]);
 
   const toggleSound = () => {
     if (videoRef.current) {
@@ -21,6 +36,8 @@ export default function LuxuryHero({
       setIsMuted(!isMuted);
     }
   };
+
+  const togglePlay = () => setIsPlaying((p) => !p);
 
   return (
     <section className="relative h-[92vh] min-h-[650px] w-full overflow-hidden flex items-center justify-center bg-[#030303]">
@@ -31,8 +48,10 @@ export default function LuxuryHero({
           src={videoUrl}
           poster="/assets/videos/hero-poster.webp"
           preload="metadata"
-          autoPlay
+          autoPlay={!reduced}
           loop
+          aria-hidden="true"
+          tabIndex={-1}
           muted={isMuted}
           playsInline
           className="w-full h-full object-cover scale-105 filter brightness-75 contrast-110"
@@ -73,19 +92,41 @@ export default function LuxuryHero({
         </div>
       </div>
 
+      {/* Lecture / pause : toute animation de plus de 5 secondes doit pouvoir être arrêtée (WCAG 2.2.2). */}
+      <button
+        type="button"
+        onClick={togglePlay}
+        className="absolute bottom-10 right-24 z-20 p-3 rounded-full luxury-glass hover:border-[#D4AF37] text-[#FDFBF7] transition-all duration-300 group"
+        aria-label={isPlaying ? "Mettre la vidéo en pause" : "Lire la vidéo"}
+        title={isPlaying ? "Mettre la vidéo en pause" : "Lire la vidéo"}
+      >
+        {isPlaying ? (
+          <svg aria-hidden="true" className="w-5 h-5 text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 6v12M15 6v12" />
+          </svg>
+        ) : (
+          <svg aria-hidden="true" className="w-5 h-5 text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M8 5.5v13l10-6.5-10-6.5z" />
+          </svg>
+        )}
+      </button>
+
       {/* Sound Toggle Button */}
       <button
+        type="button"
         onClick={toggleSound}
         className="absolute bottom-10 right-10 z-20 p-3 rounded-full luxury-glass hover:border-[#D4AF37] text-[#FDFBF7] transition-all duration-300 group"
+        aria-label={isMuted ? "Activer le son de la vidéo" : "Couper le son de la vidéo"}
+        aria-pressed={!isMuted}
         title={isMuted ? "Activer le son" : "Désactiver le son"}
       >
         {isMuted ? (
-          <svg className="w-5 h-5 text-[#D4AF37]/80 group-hover:text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg aria-hidden="true" className="w-5 h-5 text-[#D4AF37]/80 group-hover:text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
           </svg>
         ) : (
-          <svg className="w-5 h-5 text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg aria-hidden="true" className="w-5 h-5 text-[#D4AF37]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
           </svg>
         )}
