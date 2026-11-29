@@ -42,7 +42,8 @@ export default function SmoothScroll({ children }: { children: ReactNode }) {
       lenis.off("scroll", onScroll);
       gsap.ticker.remove(onTicker);
       lenis.destroy();
-      ScrollTrigger.getAll().forEach((t) => t.kill());
+      // Chaque composant détruit ses propres ScrollTriggers ; on ne tue pas ceux des autres.
+      gsap.ticker.lagSmoothing(500, 33);
     };
   }, []);
 
